@@ -1,6 +1,6 @@
 import "react-native-url-polyfill/auto";
 
-import { Stack } from "expo-router";
+import { Stack, router } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
@@ -8,6 +8,7 @@ import { useFonts } from "expo-font";
 import { useEffect } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { onNotificationTap } from "../src/lib/notifications";
 import { AppProvider } from "../src/store/AppProvider";
 import { fontAssets } from "../src/theme";
 import { ThemeProvider, useTheme } from "../src/theme/ThemeProvider";
@@ -40,6 +41,12 @@ function RootNavigation() {
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(colors.bg).catch(() => {});
   }, [colors.bg]);
+
+  useEffect(() => {
+    return onNotificationTap((sessionId) => {
+      router.push({ pathname: "/chat/[id]", params: { id: sessionId } });
+    });
+  }, []);
 
   return (
     <AppProvider>

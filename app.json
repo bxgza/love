@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "小莓",
+    "name": "阿澈",
     "slug": "xiaomei",
     "scheme": "xiaomei",
     "version": "1.0.0",
@@ -12,7 +12,7 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.xiaomei.opencode",
       "infoPlist": {
-        "NSLocalNetworkUsageDescription": "小莓需要连接你电脑上局域网内的 OpenCode 服务来聊天。",
+        "NSLocalNetworkUsageDescription": "阿澈需要连接你电脑上局域网内的 OpenCode 服务来聊天。",
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         }
@@ -36,6 +36,13 @@
     "plugins": [
       "expo-router",
       "expo-font",
+      [
+        "expo-notifications",
+        {
+          "color": "#F2708A",
+          "enableRemoteNotifications": false
+        }
+      ],
       "expo-secure-store",
       [
         "expo-splash-screen",

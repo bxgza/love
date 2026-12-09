@@ -8,19 +8,45 @@ import {
   useRef,
   useState,
 } from "react";
-import type { Project, Provider, Session, SessionStatus } from "@opencode-ai/sdk/client";
+import type {
+  Permission,
+  Project,
+  Provider,
+  Session,
+  SessionStatus,
+} from "@opencode-ai/sdk/client";
+import { AppState } from "react-native";
+import {
+  clearDeliveredNotifications,
+  notifyPermission,
+  notifySessionDone,
+  notifySessionError,
+  setupNotifications,
+} from "../lib/notifications";
+import { topUpAutoPings } from "../lib/autoPing";
 import {
   authHeaders,
+  errorText,
   findModel,
   friendlyConnectionError,
   hostLabel,
   makeClient,
   normalizeServerUrl,
   pickInitialModel,
+  sessionTitle,
   type ModelChoice,
   type OpencodeClient,
   type StreamEvent,
 } from "../lib/opencode";
+import {
+  FALLBACK_UI_COPY,
+  UI_COPY_MAX_AGE,
+  generateUiCopy,
+  isHiddenSessionTitle,
+  loadUiCopy,
+  saveUiCopy,
+  type UiCopy,
+} from "../lib/aiCopy";
 import {
   deleteSecret,
   loadActiveServerId,
@@ -67,6 +93,7 @@ type AppValue = {
   projects: Project[];
   sessions: Session[];
   sessionStatus: Record<string, SessionStatus>;
+  uiCopy: UiCopy;
   modelsLoading: boolean;
   sessionsLoading: boolean;
   currentModel: ModelChoice | null;
@@ -75,6 +102,7 @@ type AppValue = {
   refreshSessions: () => Promise<void>;
   refreshProjects: () => Promise<void>;
   refreshProviders: () => Promise<void>;
+  refreshUiCopy: () => Promise<void>;
   testConnection: (url: string, username: string, password: string) => Promise<TestResult>;
   saveServer: (input: ServerInput) => Promise<ServerProfile>;
   removeServer: (id: string) => Promise<void>;
@@ -152,9 +180,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [modelsLoading, setModelsLoading] = useState(false);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [modelRef, setModelRef] = useState<ModelRef | null>(null);
+  const [uiCopy, setUiCopy] = useState<UiCopy>(FALLBACK_UI_COPY);
+  const [uiCopyReady, setUiCopyReady] = useState(false);
   const modelPrefRef = useRef<ModelRef | null>(null);
+  const uiCopyBusyRef = useRef(false);
   const listenersRef = useRef<Set<(event: StreamEvent) => void>>(new Set());
   const bootTokenRef = useRef(0);
+  const statusRef = useRef<Record<string, SessionStatus>>({});
+  const sessionsRef = useRef<Session[]>([]);
+  const appStateRef = useRef(AppState.currentState);
 
   const activeServer = useMemo(
     () => servers.find((item) => item.id === activeId) ?? null,
@@ -187,6 +221,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let alive = true;
+    void loadUiCopy()
+      .then((cached) => {
+        if (alive && cached) setUiCopy(cached);
+      })
+      .finally(() => {
+        if (alive) setUiCopyReady(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    void setupNotifications().then(() => topUpAutoPings());
+    const subscription = AppState.addEventListener("change", (state) => {
+      appStateRef.current = state;
+      if (state === "active") {
+        void clearDeliveredNotifications();
+        void topUpAutoPings();
+      }
+    });
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    sessionsRef.current = sessions;
+  }, [sessions]);
+
+  useEffect(() => {
+    let alive = true;
     if (!activeId) {
       setSecret(null);
       setModelRef(null);
@@ -197,6 +261,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSessions([]);
     setProjects([]);
     setSessionStatus({});
+    statusRef.current = {};
     setConnection("connecting");
     setConnectionError("");
     Promise.all([loadSecret(activeId), loadModelPref(activeId)]).then(([value, pref]) => {
@@ -311,6 +376,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return findModel(providers, modelRef) ?? pickInitialModel(providers, defaultModels, modelRef);
   }, [providers, defaultModels, modelRef]);
 
+  const refreshUiCopy = useCallback(async () => {
+    if (!client || !currentModel || uiCopyBusyRef.current) return;
+    uiCopyBusyRef.current = true;
+    try {
+      const next = await generateUiCopy(client, currentModel);
+      setUiCopy(next);
+      await saveUiCopy(next);
+    } catch {
+    } finally {
+      uiCopyBusyRef.current = false;
+    }
+  }, [client, currentModel]);
+
+  useEffect(() => {
+    if (!uiCopyReady || !client || !currentModel || connection !== "connected") return;
+    if (uiCopyBusyRef.current) return;
+    if (uiCopy.updatedAt && Date.now() - uiCopy.updatedAt < UI_COPY_MAX_AGE) return;
+    uiCopyBusyRef.current = true;
+    generateUiCopy(client, currentModel)
+      .then((next) => {
+        setUiCopy(next);
+        void saveUiCopy(next);
+      })
+      .catch(() => {})
+      .finally(() => {
+        uiCopyBusyRef.current = false;
+      });
+  }, [uiCopyReady, client, currentModel, connection, uiCopy.updatedAt]);
+
   const subscribe = useCallback((listener: (event: StreamEvent) => void) => {
     listenersRef.current.add(listener);
     return () => {
@@ -318,34 +412,71 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const handleEvent = useCallback((event: StreamEvent) => {
-    const props = event.properties ?? {};
-    if (event.type === "session.created" || event.type === "session.updated") {
-      const info = props.info as Session | undefined;
-      if (info?.id) {
-        setSessions((prev) => upsertSession(prev, info));
-        if (info.parentID) {
-          setSessions((prev) => prev.filter((item) => item.id !== info.id));
+  const titleOf = useCallback((sessionID: string) => {
+    const session = sessionsRef.current.find((item) => item.id === sessionID);
+    return sessionTitle(session);
+  }, []);
+
+  const handleEvent = useCallback(
+    (event: StreamEvent) => {
+      const props = event.properties ?? {};
+      const background = appStateRef.current !== "active";
+      if (event.type === "session.created" || event.type === "session.updated") {
+        const info = props.info as Session | undefined;
+        if (info?.id) {
+          setSessions((prev) => upsertSession(prev, info));
+          if (info.parentID) {
+            setSessions((prev) => prev.filter((item) => item.id !== info.id));
+          }
+        }
+      } else if (event.type === "session.deleted") {
+        const info = props.info as Session | undefined;
+        if (info?.id) setSessions((prev) => prev.filter((item) => item.id !== info.id));
+      } else if (event.type === "session.status") {
+        if (props.sessionID && props.status) {
+          statusRef.current = { ...statusRef.current, [props.sessionID]: props.status };
+          setSessionStatus(statusRef.current);
+        }
+      } else if (event.type === "session.idle") {
+        const sessionID: string | undefined = props.sessionID;
+        if (sessionID) {
+          const previous = statusRef.current[sessionID];
+          const sidTitle = titleOf(sessionID);
+          statusRef.current = { ...statusRef.current, [sessionID]: { type: "idle" } };
+          setSessionStatus(statusRef.current);
+          if (
+            background &&
+            !isHiddenSessionTitle(sidTitle) &&
+            (previous?.type === "busy" || previous?.type === "retry")
+          ) {
+            void notifySessionDone(sessionID, sidTitle);
+          }
+        }
+      } else if (event.type === "permission.updated") {
+        const request = props as Permission;
+        if (background && request?.id && request.sessionID) {
+          const sidTitle = titleOf(request.sessionID);
+          if (!isHiddenSessionTitle(sidTitle)) {
+            void notifyPermission(request.sessionID, request.title ?? "", sidTitle);
+          }
+        }
+      } else if (event.type === "session.error") {
+        const sessionID: string | undefined = props.sessionID;
+        if (background && sessionID) {
+          const sidTitle = titleOf(sessionID);
+          if (!isHiddenSessionTitle(sidTitle)) {
+            void notifySessionError(sessionID, errorText(props.error), sidTitle);
+          }
         }
       }
-    } else if (event.type === "session.deleted") {
-      const info = props.info as Session | undefined;
-      if (info?.id) setSessions((prev) => prev.filter((item) => item.id !== info.id));
-    } else if (event.type === "session.status") {
-      if (props.sessionID && props.status) {
-        setSessionStatus((prev) => ({ ...prev, [props.sessionID]: props.status }));
-      }
-    } else if (event.type === "session.idle") {
-      if (props.sessionID) {
-        setSessionStatus((prev) => ({ ...prev, [props.sessionID]: { type: "idle" } }));
-      }
-    }
-    listenersRef.current.forEach((listener) => {
-      try {
-        listener(event);
-      } catch {}
-    });
-  }, []);
+      listenersRef.current.forEach((listener) => {
+        try {
+          listener(event);
+        } catch {}
+      });
+    },
+    [titleOf],
+  );
 
   useEffect(() => {
     if (!client || !activeServer || secret === null) return;
@@ -463,6 +594,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       projects,
       sessions,
       sessionStatus,
+      uiCopy,
       modelsLoading,
       sessionsLoading,
       currentModel,
@@ -471,6 +603,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       refreshSessions,
       refreshProjects,
       refreshProviders,
+      refreshUiCopy,
       testConnection,
       saveServer,
       removeServer,
@@ -489,6 +622,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       projects,
       sessions,
       sessionStatus,
+      uiCopy,
       modelsLoading,
       sessionsLoading,
       currentModel,
@@ -497,6 +631,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       refreshSessions,
       refreshProjects,
       refreshProviders,
+      refreshUiCopy,
       testConnection,
       saveServer,
       removeServer,

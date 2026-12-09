@@ -2,11 +2,11 @@ import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
-import { useState } from "react";
-import { Alert, Linking, Pressable, ScrollView, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Alert, Linking, Pressable, ScrollView, Switch, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ModelPill, ModelSheet } from "../src/components/ModelSheet";
-import { StrawberryMascot } from "../src/components/StrawberryMascot";
+import { IkemenMascot } from "../src/components/IkemenMascot";
 import {
   Card,
   Chip,
@@ -18,6 +18,15 @@ import {
   hapticLight,
   hapticSuccess,
 } from "../src/components/ui";
+import { loadNotificationPreference, setNotificationsEnabled } from "../src/lib/notifications";
+import {
+  AUTO_PING_DEFAULT,
+  AUTO_PING_INTERVALS,
+  loadAutoPingConfig,
+  nextAutoPingAt,
+  setAutoPing,
+  type AutoPingConfig,
+} from "../src/lib/autoPing";
 import { hostLabel, prettyModelName, providerName } from "../src/lib/opencode";
 import { loadSecret } from "../src/lib/storage";
 import { useApp } from "../src/store/AppProvider";
@@ -32,6 +41,36 @@ export default function SettingsScreen() {
   const [modelOpen, setModelOpen] = useState(false);
   const [menuServerId, setMenuServerId] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
+  const [notifyOn, setNotifyOn] = useState(false);
+  const [ping, setPing] = useState<AutoPingConfig>(AUTO_PING_DEFAULT);
+  const [nextPingAt, setNextPingAt] = useState<number | null>(null);
+
+  useEffect(() => {
+    void loadNotificationPreference().then(setNotifyOn);
+    void loadAutoPingConfig().then((config) => {
+      setPing(config);
+      if (config.enabled) void nextAutoPingAt().then(setNextPingAt);
+    });
+  }, []);
+
+  const toggleAutoPing = async (next: boolean) => {
+    const config = { ...ping, enabled: next };
+    const ok = await setAutoPing(config);
+    if (!ok) {
+      Alert.alert("通知权限没开", "请在系统设置里允许阿澈发送通知，再回来打开。");
+      return;
+    }
+    hapticSuccess();
+    setPing(config);
+    setNextPingAt(await nextAutoPingAt());
+  };
+
+  const changePingInterval = async (minutes: number) => {
+    const config = { ...ping, intervalMinutes: minutes };
+    setPing(config);
+    await setAutoPing(config);
+    setNextPingAt(await nextAutoPingAt());
+  };
 
   const connected = app.connection === "connected";
   const statusColor = connected
@@ -82,6 +121,19 @@ export default function SettingsScreen() {
     Alert.alert("已复制", message);
   };
 
+  const toggleNotify = async (next: boolean) => {
+    const ok = await setNotificationsEnabled(next);
+    if (next && !ok) {
+      Alert.alert("没有拿到通知权限", "请在系统设置里允许阿澈发送通知。", [
+        { text: "知道了", style: "cancel" },
+        { text: "打开设置", onPress: () => void Linking.openSettings() },
+      ]);
+      return;
+    }
+    setNotifyOn(next);
+    hapticSuccess();
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <View
@@ -113,7 +165,7 @@ export default function SettingsScreen() {
         {!app.servers.length ? (
           <Card padding={space.lg}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-              <StrawberryMascot size={64} float={false} />
+              <IkemenMascot size={64} float={false} />
               <View style={{ flex: 1 }}>
                 <Text style={{ fontFamily: fonts.display, fontSize: 18, color: colors.text }}>
                   还没有连接电脑
@@ -291,7 +343,7 @@ export default function SettingsScreen() {
                 由 OpenCode 的 websearch 工具执行
               </Text>
               <Text style={{ fontFamily: fonts.latinRegular, fontSize: 11, lineHeight: 16, color: colors.textSecondary, marginTop: 1 }}>
-                小莓只展示真实搜索状态和来源链接，不会伪造结果。
+                阿澈只展示真实搜索状态和来源链接，不会伪造结果。
               </Text>
             </View>
           </View>
@@ -355,14 +407,14 @@ export default function SettingsScreen() {
         <SectionLabel style={{ marginTop: space.xl }}>外观</SectionLabel>
         <View style={{ flexDirection: "row", gap: 8 }}>
           <ThemeOption
-            label="草莓奶油"
+            label="奶油玫瑰"
             hint="浅色"
             swatch={["#FFF7F0", "#F2708A"]}
             active={mode === "light"}
             onPress={() => setMode("light")}
           />
           <ThemeOption
-            label="莓果可可"
+            label="酒红可可"
             hint="深色"
             swatch={["#1E161B", "#FF8DA1"]}
             active={mode === "dark"}
@@ -376,6 +428,139 @@ export default function SettingsScreen() {
             onPress={() => setMode("system")}
           />
         </View>
+
+        <SectionLabel style={{ marginTop: space.xl }}>阿澈的台词</SectionLabel>
+        <Card padding={space.md}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 9 }}>
+            <View
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 12,
+                backgroundColor: colors.lavenderSoft,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Ionicons name="chatbubble-ellipses-outline" size={18} color={colors.lavender} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: fonts.latin, fontSize: 13.5, color: colors.text }}>
+                界面文案由阿澈自己写
+              </Text>
+              <Text style={{ fontFamily: fonts.latinRegular, fontSize: 11, lineHeight: 16, color: colors.textSecondary, marginTop: 1 }}>
+                首页问候、空聊天页、推荐话题和等待台词，都是连接电脑后由模型生成，缓存在手机上，不用每次重写。
+              </Text>
+            </View>
+          </View>
+          <View style={{ flexDirection: "row", gap: 7, marginTop: space.sm, flexWrap: "wrap" }}>
+            <Chip
+              label={app.client ? "换一批台词" : "先连接电脑"}
+              icon="refresh-outline"
+              tone="accent"
+              onPress={() => {
+                if (!app.client) {
+                  Alert.alert("还没连接电脑", "连接 OpenCode Server 后才能让阿澈写新台词。");
+                  return;
+                }
+                hapticSuccess();
+                void app.refreshUiCopy();
+              }}
+            />
+          </View>
+        </Card>
+
+        <SectionLabel style={{ marginTop: space.xl }}>后台提醒</SectionLabel>
+        <Card padding={space.md}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <View
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 12,
+                backgroundColor: colors.mintSoft,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Ionicons name="notifications-outline" size={18} color={colors.mint} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: fonts.latin, fontSize: 13.5, color: colors.text }}>
+                阿澈回复好了就提醒我
+              </Text>
+              <Text style={{ fontFamily: fonts.latinRegular, fontSize: 11, lineHeight: 16, color: colors.textSecondary, marginTop: 1 }}>
+                App 切到后台时，回复完成、需要授权或出错都会发一条通知，点通知直接回到对应对话。
+              </Text>
+            </View>
+            <Switch
+              value={notifyOn}
+              onValueChange={(next) => void toggleNotify(next)}
+              trackColor={{ false: colors.surfaceAlt, true: colors.accentSoft }}
+              thumbColor={notifyOn ? colors.accent : colors.surface}
+            />
+          </View>
+          <Text style={{ fontFamily: fonts.latinRegular, fontSize: 10.5, lineHeight: 16, color: colors.textMuted, marginTop: 8 }}>
+            手机系统可能会冻结后台进程，所以通知不保证 100% 送达。
+          </Text>
+        </Card>
+
+        <SectionLabel style={{ marginTop: space.xl }}>阿澈想主动说话</SectionLabel>
+        <Card padding={space.md}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <View
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 12,
+                backgroundColor: colors.accentSoft,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Ionicons name="chatbubbles-outline" size={18} color={colors.accentDeep} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: fonts.latin, fontSize: 13.5, color: colors.text }}>
+                让阿澈主动来找我
+              </Text>
+              <Text style={{ fontFamily: fonts.latinRegular, fontSize: 11, lineHeight: 16, color: colors.textSecondary, marginTop: 1 }}>
+                开启后，阿澈会按间隔发一条通知，傲娇地提醒你喝水、休息、早点睡。不用连电脑也能定时触发。
+              </Text>
+            </View>
+            <Switch
+              value={ping.enabled}
+              onValueChange={(next) => void toggleAutoPing(next)}
+              trackColor={{ false: colors.surfaceAlt, true: colors.accentSoft }}
+              thumbColor={ping.enabled ? colors.accent : colors.surface}
+            />
+          </View>
+
+          {ping.enabled ? (
+            <>
+              <View style={{ flexDirection: "row", gap: 7, marginTop: space.sm, flexWrap: "wrap" }}>
+                {AUTO_PING_INTERVALS.map((option) => (
+                  <Chip
+                    key={option.minutes}
+                    label={option.label}
+                    tone="accent"
+                    active={ping.intervalMinutes === option.minutes}
+                    onPress={() => void changePingInterval(option.minutes)}
+                  />
+                ))}
+              </View>
+              <Text style={{ fontFamily: fonts.latinRegular, fontSize: 10.5, lineHeight: 16, color: colors.textMuted, marginTop: 8 }}>
+                {nextPingAt
+                  ? `下一条大约在 ${formatClock(nextPingAt)}`
+                  : "正在安排下一条…"}
+              </Text>
+            </>
+          ) : null}
+
+          <Text style={{ fontFamily: fonts.latinRegular, fontSize: 10.5, lineHeight: 16, color: colors.textMuted, marginTop: 8 }}>
+            手机省电策略可能让通知延后；把阿澈加入电池优化白名单会更准时。
+          </Text>
+        </Card>
 
         <SectionLabel style={{ marginTop: space.xl }}>不在同一个 Wi-Fi？</SectionLabel>
         <Card padding={space.md}>
@@ -407,7 +592,7 @@ export default function SettingsScreen() {
         <SectionLabel style={{ marginTop: space.xl }}>电脑端启动命令</SectionLabel>
         <Card padding={space.md}>
           <Text style={{ fontFamily: fonts.latinRegular, fontSize: 11.5, lineHeight: 17, color: colors.textSecondary }}>
-            在电脑的 PowerShell 里运行，密码可自定义。改完密码记得回到小莓更新服务器密码。
+            在电脑的 PowerShell 里运行，密码可自定义。改完密码记得回到阿澈更新服务器密码。
           </Text>
           <CodeLine
             code={'$env:OPENCODE_SERVER_PASSWORD="你的密码"; opencode serve --hostname 0.0.0.0 --port 4096'}
@@ -420,9 +605,9 @@ export default function SettingsScreen() {
         </Card>
 
         <View style={{ alignItems: "center", marginTop: space.xxl }}>
-          <StrawberryMascot size={80} />
+          <IkemenMascot size={80} />
           <Text style={{ fontFamily: fonts.display, fontSize: 18, color: colors.text, marginTop: space.sm }}>
-            小莓 v{Constants.expoConfig?.version ?? "1.0.0"}
+            阿澈 v{Constants.expoConfig?.version ?? "1.0.0"}
           </Text>
           <Text style={{ fontFamily: fonts.latinRegular, fontSize: 11, color: colors.textMuted, marginTop: 2 }}>
             Expo + React Native + OpenCode SDK
@@ -473,6 +658,15 @@ export default function SettingsScreen() {
       </Sheet>
     </View>
   );
+}
+
+function formatClock(ts: number) {
+  const d = new Date(ts);
+  const now = new Date();
+  const hh = `${d.getHours()}`.padStart(2, "0");
+  const mm = `${d.getMinutes()}`.padStart(2, "0");
+  const sameDay = d.toDateString() === now.toDateString();
+  return sameDay ? `${hh}:${mm}` : `${d.getMonth() + 1}月${d.getDate()}日 ${hh}:${mm}`;
 }
 
 function SettingLine({ label }: { label: string }) {

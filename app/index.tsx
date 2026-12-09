@@ -15,8 +15,9 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Session } from "@opencode-ai/sdk/client";
 import { dateBucket, hostLabel, projectLabel, relativeTime, sessionTitle } from "../src/lib/opencode";
+import { isHiddenSession } from "../src/lib/aiCopy";
 import { ModelPill, ModelSheet } from "../src/components/ModelSheet";
-import { StrawberryMascot } from "../src/components/StrawberryMascot";
+import { IkemenMascot } from "../src/components/IkemenMascot";
 import {
   Card,
   Chip,
@@ -32,13 +33,6 @@ import {
 import { useApp } from "../src/store/AppProvider";
 import { fonts, radius, space } from "../src/theme";
 import { useTheme } from "../src/theme/ThemeProvider";
-
-const QUICK_PROMPTS = [
-  "帮我写一段可爱的小红书文案",
-  "这道代码报错怎么修？",
-  "联网查一下今天的 AI 新闻",
-  "给我讲个睡前小故事",
-];
 
 export default function HomeScreen() {
   const { colors, scheme, toggleScheme } = useTheme();
@@ -82,12 +76,15 @@ export default function HomeScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    if (app.client) await app.refreshAll();
+    if (app.client) {
+      await app.refreshAll();
+      void app.refreshUiCopy();
+    }
     setRefreshing(false);
   };
 
   const rootSessions = useMemo(
-    () => app.sessions.filter((session) => !session.parentID),
+    () => app.sessions.filter((session) => !session.parentID && !isHiddenSession(session.id, session.title)),
     [app.sessions],
   );
 
@@ -212,7 +209,7 @@ export default function HomeScreen() {
             </View>
             <View>
               <Text style={{ fontFamily: fonts.display, fontSize: 21, color: colors.text, lineHeight: 24 }}>
-                小莓
+                阿澈
               </Text>
               <Text
                 style={{
@@ -321,7 +318,7 @@ export default function HomeScreen() {
                     marginTop: 2,
                   }}
                 >
-                  今天也一起{"\n"}想想办法吧
+                  {app.uiCopy.homeTitle}
                 </Text>
                 <Text
                   style={{
@@ -332,7 +329,7 @@ export default function HomeScreen() {
                     marginTop: 5,
                   }}
                 >
-                  我是小莓，住在你电脑里的 OpenCode 搭子。
+                  {app.uiCopy.homeBody}
                 </Text>
                 <View style={{ marginTop: 12 }}>
                   <SquishyButton
@@ -342,7 +339,7 @@ export default function HomeScreen() {
                   />
                 </View>
               </View>
-              <StrawberryMascot size={96} style={{ marginRight: -14, marginBottom: -10 }} />
+              <IkemenMascot size={96} style={{ marginRight: -14, marginBottom: -10 }} />
             </View>
           </LinearGradient>
         </View>
@@ -371,6 +368,7 @@ export default function HomeScreen() {
               size={32}
               onPress={() => {
                 void app.refreshAll();
+                void app.refreshUiCopy();
               }}
               accessibilityLabel="刷新"
               background={colors.surfaceAlt}
@@ -405,7 +403,7 @@ export default function HomeScreen() {
             <View style={{ marginTop: space.md, gap: 8 }}>
               <Step index={1} text="电脑上运行 opencode serve（允许局域网访问）" />
               <Step index={2} text="在电脑用 ipconfig 查一下局域网 IP" />
-              <Step index={3} text="回到小莓，填入地址和密码并测试连接" />
+              <Step index={3} text="回到阿澈，填入地址和密码并测试连接" />
             </View>
             <View style={{ flexDirection: "row", gap: 8, marginTop: space.md }}>
               <SquishyButton label="去连接" icon="link-outline" onPress={() => router.push("/settings")} />
@@ -421,7 +419,7 @@ export default function HomeScreen() {
           <View style={{ marginTop: space.xl, paddingHorizontal: space.lg }}>
             <SectionLabel>快速开始</SectionLabel>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 7 }}>
-              {QUICK_PROMPTS.map((prompt) => (
+              {app.uiCopy.suggestions.map((prompt) => (
                 <Chip
                   key={prompt}
                   label={prompt}
@@ -507,7 +505,7 @@ export default function HomeScreen() {
 
           {app.sessionsLoading && !rootSessions.length ? (
             <View style={{ paddingVertical: space.xxl, alignItems: "center" }}>
-              <StrawberryMascot size={70} mood="sleepy" />
+              <IkemenMascot size={70} mood="sleepy" />
               <Text
                 style={{
                   fontFamily: fonts.latinRegular,

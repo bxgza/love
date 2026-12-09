@@ -108,7 +108,7 @@ export function ChatInput({
           <TextInput
             value={value}
             onChangeText={onChangeText}
-            placeholder={disabled ? "先连接电脑上的 OpenCode 哦" : "和小莓说点什么…"}
+            placeholder={disabled ? "先连接电脑上的 OpenCode 哦" : "想对阿澈说点什么…"}
             placeholderTextColor={colors.textMuted}
             multiline
             editable={!disabled}

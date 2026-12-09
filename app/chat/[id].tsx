@@ -25,9 +25,10 @@ import type {
   UserMessage,
 } from "@opencode-ai/sdk/client";
 import { ChatInput } from "../../src/components/ChatInput";
+import { IkemenBadge, IkemenMascot } from "../../src/components/IkemenMascot";
 import { MarkdownMessage } from "../../src/components/Markdown";
 import { ModelPill, ModelSheet } from "../../src/components/ModelSheet";
-import { MascotBadge, StrawberryMascot } from "../../src/components/StrawberryMascot";
+import { SessionDrawer } from "../../src/components/SessionDrawer";
 import { ToolCallCard } from "../../src/components/ToolCallCard";
 import {
   Chip,
@@ -38,6 +39,7 @@ import {
   hapticSuccess,
 } from "../../src/components/ui";
 import { errorText, projectLabel, sessionTitle } from "../../src/lib/opencode";
+import { PERSONA_SYSTEM } from "../../src/lib/persona";
 import { useApp } from "../../src/store/AppProvider";
 import { fonts, radius, space } from "../../src/theme";
 import { useTheme } from "../../src/theme/ThemeProvider";
@@ -90,6 +92,7 @@ export default function ChatScreen() {
   const [searchMode, setSearchMode] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [permission, setPermission] = useState<Permission | null>(null);
   const [sessionError, setSessionError] = useState("");
   const [showJump, setShowJump] = useState(false);
@@ -97,6 +100,21 @@ export default function ChatScreen() {
   const listRef = useRef<FlatList<ChatItem>>(null);
   const atBottomRef = useRef(true);
   const prefillUsed = useRef(false);
+  const justCreatedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (justCreatedRef.current && rawId === justCreatedRef.current) {
+      justCreatedRef.current = null;
+      return;
+    }
+    setPendingId(null);
+    setMessages([]);
+    setDraft("");
+    setPermission(null);
+    setSessionError("");
+    setLoadError("");
+    setLoading(false);
+  }, [rawId]);
 
   useEffect(() => {
     if (!prefillUsed.current && prefill) {
@@ -276,6 +294,7 @@ export default function ChatScreen() {
         if (created.error) throw created.error;
         sid = created.data?.id;
         if (!sid) throw new Error("创建会话失败");
+        justCreatedRef.current = sid;
         setPendingId(sid);
         router.replace({ pathname: "/chat/[id]", params: { id: sid } });
       }
@@ -306,6 +325,7 @@ export default function ChatScreen() {
         path: { id: sid },
         body: {
           model: { providerID: model.providerID, modelID: model.modelID },
+          system: PERSONA_SYSTEM,
           parts: [{ type: "text", text: promptText }],
         },
       });
@@ -381,7 +401,7 @@ export default function ChatScreen() {
   const subtitle = busy
     ? "正在生成…"
     : app.connection === "connected"
-      ? "小莓在线"
+      ? "阿澈在线"
       : app.connection === "reconnecting"
         ? "正在重连…"
         : app.connection === "error"
@@ -423,6 +443,15 @@ export default function ChatScreen() {
           }}
         >
           <IconButton icon="chevron-back" onPress={() => router.back()} accessibilityLabel="返回" size={38} />
+          <IconButton
+            icon="albums-outline"
+            onPress={() => {
+              setDrawerOpen(true);
+              void app.refreshSessions();
+            }}
+            accessibilityLabel="历史对话"
+            size={34}
+          />
           <View style={{ flex: 1, minWidth: 0, marginRight: 4 }}>
             <Text numberOfLines={1} style={{ fontFamily: fonts.display, fontSize: 17, color: colors.text }}>
               {title}
@@ -504,14 +533,14 @@ export default function ChatScreen() {
 
         {loading ? (
           <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-            <StrawberryMascot size={86} mood="sleepy" />
+            <IkemenMascot size={86} mood="sleepy" />
             <Text style={{ fontFamily: fonts.latinRegular, fontSize: 12, color: colors.textSecondary, marginTop: space.sm }}>
               正在翻聊天记录…
             </Text>
           </View>
         ) : loadError ? (
           <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: space.xl }}>
-            <StrawberryMascot size={80} mood="sleepy" />
+            <IkemenMascot size={80} mood="sleepy" />
             <Text style={{ fontFamily: fonts.display, fontSize: 19, color: colors.text, marginTop: space.md }}>
               读不到这段对话
             </Text>
@@ -556,7 +585,6 @@ export default function ChatScreen() {
             ListEmptyComponent={
               <ChatEmptyState
                 onPick={(text) => setDraft(text)}
-                sessionId={sessionId}
                 searching={searchMode}
               />
             }
@@ -637,6 +665,26 @@ export default function ChatScreen() {
       />
 
       <ModelSheet visible={modelOpen} onClose={() => setModelOpen(false)} />
+
+      <SessionDrawer
+        visible={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        sessions={app.sessions}
+        currentId={sessionId}
+        status={app.sessionStatus}
+        loading={app.sessionsLoading}
+        onRefresh={() => void app.refreshSessions()}
+        onSelect={(id) => {
+          setDrawerOpen(false);
+          if (id === sessionId) return;
+          router.replace({ pathname: "/chat/[id]", params: { id } });
+        }}
+        onNew={() => {
+          setDrawerOpen(false);
+          justCreatedRef.current = null;
+          router.replace({ pathname: "/chat/[id]", params: { id: NEW_CHAT_ID } });
+        }}
+      />
 
       <Sheet visible={menuOpen} onClose={() => setMenuOpen(false)} title={title}>
         <View style={{ gap: 8, paddingBottom: space.sm }}>
@@ -795,8 +843,8 @@ const MessageView = memo(function MessageView({ item }: { item: ChatItem }) {
   return (
     <View style={{ marginVertical: 8 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 5, marginLeft: 2 }}>
-        <MascotBadge size={26} />
-        <Text style={{ fontFamily: fonts.display, fontSize: 14, color: colors.text }}>小莓</Text>
+        <IkemenBadge size={26} />
+        <Text style={{ fontFamily: fonts.display, fontSize: 14, color: colors.text }}>阿澈</Text>
         <Text style={{ fontFamily: fonts.latinRegular, fontSize: 9, color: colors.textMuted }}>
           {timeLabel(item.info.time.created)}
         </Text>
@@ -835,7 +883,7 @@ const MessageView = memo(function MessageView({ item }: { item: ChatItem }) {
           })
         ) : (
           <Text style={{ fontFamily: fonts.latinRegular, fontSize: 12.5, color: colors.textMuted }}>
-            {assistant?.error ? "" : "小莓正在想…"}
+            {assistant?.error ? "" : "阿澈正在想…"}
           </Text>
         )}
 
@@ -924,23 +972,18 @@ function ReasoningBlock({ text }: { text: string }) {
 
 function ChatEmptyState({
   onPick,
-  sessionId,
   searching,
 }: {
   onPick: (text: string) => void;
-  sessionId: string | null;
   searching: boolean;
 }) {
   const { colors } = useTheme();
-  const suggestions = [
-    "帮我想 3 个可爱的聊天头像创意",
-    "用通俗的话解释一下什么是 Agent",
-    "联网查一下最近的 AI 新鲜事",
-  ];
+  const app = useApp();
+  const suggestions = app.uiCopy.suggestions;
   return (
     <View style={{ flex: 1, justifyContent: "center", paddingVertical: space.xl }}>
       <View style={{ alignItems: "center" }}>
-        <StrawberryMascot size={104} />
+        <IkemenMascot size={104} />
       </View>
       <Text
         style={{
@@ -951,7 +994,7 @@ function ChatEmptyState({
           marginTop: space.sm,
         }}
       >
-        {sessionId ? "接着聊吧" : "嗨，我是小莓"}
+        {app.uiCopy.chatTitle}
       </Text>
       <Text
         style={{
@@ -964,9 +1007,7 @@ function ChatEmptyState({
           paddingHorizontal: space.xl,
         }}
       >
-        {sessionId
-          ? "发一条消息继续这段对话，我还能调用你电脑上的工具。"
-          : "我住在那台开着的电脑里，可以聊天、写代码、联网搜索。\n现在想聊点什么？"}
+        {app.uiCopy.chatBody}
       </Text>
       <View style={{ alignItems: "center", marginTop: space.lg, paddingHorizontal: space.md }}>
         <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 7 }}>
@@ -988,6 +1029,12 @@ function ChatEmptyState({
 
 function TypingRow() {
   const { colors } = useTheme();
+  const app = useApp();
+  const [quip, setQuip] = useState(app.uiCopy.typing[0] ?? "正在想…");
+  useEffect(() => {
+    const list = app.uiCopy.typing;
+    setQuip(list[Math.floor(Math.random() * list.length)] ?? "正在想…");
+  }, [app.uiCopy.typing]);
   const dots = useMemo(() => [new Animated.Value(0.3), new Animated.Value(0.3), new Animated.Value(0.3)], []);
   useEffect(() => {
     const animations = dots.map((value, index) =>
@@ -1006,9 +1053,9 @@ function TypingRow() {
 
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 7, marginTop: space.sm, marginLeft: 4 }}>
-      <MascotBadge size={24} />
+      <IkemenBadge size={24} />
       <Text style={{ fontFamily: fonts.latinMedium, fontSize: 10.5, color: colors.textMuted }}>
-        小莓正在想
+        {quip}
       </Text>
       <View style={{ flexDirection: "row", gap: 3 }}>
         {dots.map((value, index) => (

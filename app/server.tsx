@@ -127,7 +127,7 @@ export default function ServerScreen() {
             marginBottom: space.md,
           }}
         >
-          小莓不会把对话发到别处，只连接你电脑上的 OpenCode Server。
+          阿澈不会把对话发到别处，只连接你电脑上的 OpenCode Server。
         </Text>
 
         <Card padding={space.md}>
